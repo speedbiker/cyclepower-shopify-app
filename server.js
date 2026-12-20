@@ -71,29 +71,118 @@ async function graphql(query, variables = {}) {
 
 async function refreshEstimate() {
   // Shopify's own Analytics metric, not a locally approximated median.
-  const analytics = await graphql(`
-    query FulfillmentMedian {
-      shopifyqlQuery(query: "FROM fulfillments SHOW median_hours_order_to_fulfillment SINCE -29d UNTIL today") {
-        parseErrors
-        tableData { columns { name dataType } rows }
+  const nowMs = Date.now();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const fulfillmentCutoff = nowMs - 30 * dayMs;
+
+  // Small safety margin inside the default 60-day order window.
+  const orderCutoff = new Date(nowMs - 59 * dayMs).toISOString();
+
+  const durations = [];
+  let cursor = null;
+  let shopDetails;
+
+  do {
+    const data = await graphql(`
+      query FulfillmentDurations($after: String, $filter: String!) {
+        shop {
+          id
+          ianaTimezone
+        }
+        orders(
+          first: 50
+          after: $after
+          sortKey: CREATED_AT
+          query: $filter
+        ) {
+          edges {
+            node {
+              createdAt
+              fulfillments(first: 250) {
+                createdAt
+                status
+              }
+            }
+          }
+          pageInfo {
+            hasNextPage
+            endCursor
+          }
+        }
       }
-      shop {
-        id
-        ianaTimezone
+    `, {
+      after: cursor,
+      filter: `created_at:>=${orderCutoff} cancelled_at:null`
+    });
+
+    if (!data?.shop || !data?.orders) {
+      throw new Error('Incomplete order response; keeping existing estimate.');
+    }
+
+    shopDetails = data.shop;
+
+    for (const { node: order } of data.orders.edges) {
+      const orderedAt = Date.parse(order.createdAt);
+
+      if (!Number.isFinite(orderedAt)) {
+        throw new Error('Invalid order timestamp.');
+      }
+
+      if (!Array.isArray(order.fulfillments)) {
+        throw new Error('Missing fulfillment data.');
+      }
+
+      if (order.fulfillments.length >= 250) {
+        throw new Error(
+          'Fulfillment limit reached; refusing an incomplete estimate.'
+        );
+      }
+
+      for (const fulfillment of order.fulfillments) {
+        if (fulfillment.status !== 'SUCCESS') continue;
+
+        const fulfilledAt = Date.parse(fulfillment.createdAt);
+
+        if (!Number.isFinite(fulfilledAt)) {
+          throw new Error('Invalid fulfillment timestamp.');
+        }
+
+        if (
+          fulfilledAt < fulfillmentCutoff ||
+          fulfilledAt > nowMs ||
+          fulfilledAt < orderedAt
+        ) continue;
+
+        durations.push((fulfilledAt - orderedAt) / 3600000);
       }
     }
-  `);
 
-  const result = analytics.shopifyqlQuery;
-  if (result.parseErrors?.length) {
-    throw new Error(`ShopifyQL parse errors: ${result.parseErrors.join('; ')}`);
-  }
+    const page = data.orders.pageInfo;
 
-  const raw = result.tableData?.rows?.[0]?.median_hours_order_to_fulfillment;
-  if (raw === undefined || raw === null || raw === '') {
-    console.warn('No fulfillment median returned; keeping the existing metafield.');
+    if (page.hasNextPage && !page.endCursor) {
+      throw new Error('Missing pagination cursor.');
+    }
+
+    cursor = page.hasNextPage ? page.endCursor : null;
+  } while (cursor);
+
+  if (durations.length === 0) {
+    console.warn('No matching fulfillments; keeping existing metafield.');
     return { updated: false, reason: 'no_data' };
   }
+
+  durations.sort((a, b) => a - b);
+
+  const middle = Math.floor(durations.length / 2);
+  const raw = durations.length % 2
+    ? durations[middle]
+    : (durations[middle - 1] + durations[middle]) / 2;
+
+  const analytics = { shop: shopDetails };
+
+  console.log(
+    `Calculated median from ${durations.length} successful fulfillments.`
+  );
 
   const hours = Number(raw);
   if (!Number.isFinite(hours) || hours < 0) {
