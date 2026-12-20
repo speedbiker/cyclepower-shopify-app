@@ -3,18 +3,56 @@ import express from 'express';
 
 const app = express();
 const shop = process.env.SHOPIFY_SHOP;
-const token = process.env.SHOPIFY_ADMIN_TOKEN;
+const clientId = process.env.SHOPIFY_CLIENT_ID;
+const clientSecret = process.env.SHOPIFY_CLIENT_SECRET;
+
+let token;
+let tokenExpiresAt = 0;
+
+async function ensureAccessToken() {
+  if (token && Date.now() < tokenExpiresAt) return;
+
+  const response = await fetch(
+    `https://${shop}/admin/oauth/access_token`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      body: new URLSearchParams({
+        grant_type: 'client_credentials',
+        client_id: clientId,
+        client_secret: clientSecret
+      })
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok || !data.access_token) {
+    throw new Error(
+      `Token-Anforderung fehlgeschlagen (HTTP ${response.status})`
+    );
+  }
+
+  token = data.access_token;
+  tokenExpiresAt =
+    Date.now() + Math.max(0, Number(data.expires_in || 86400) - 300) * 1000;
+}
 const apiVersion = process.env.SHOPIFY_API_VERSION || '2026-10';
 const intervalMinutes = Math.max(5, Number(process.env.POLL_INTERVAL_MINUTES || 15));
 
-if (!shop || !token) {
-  console.error('Missing SHOPIFY_SHOP or SHOPIFY_ADMIN_TOKEN environment variables.');
+if (!shop || !clientId || !clientSecret) {
+  console.error(
+    'Missing SHOPIFY_SHOP, SHOPIFY_CLIENT_ID or SHOPIFY_CLIENT_SECRET.'
+  );
   process.exit(1);
 }
 
 const endpoint = `https://${shop}/admin/api/${apiVersion}/graphql.json`;
 
 async function graphql(query, variables = {}) {
+    await ensureAccessToken();
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: {
