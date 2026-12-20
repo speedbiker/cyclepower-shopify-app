@@ -34,6 +34,23 @@ belong on product pages.
    - `custom.fulfillment_updated_at` — Date and time
 8. Preview the theme. The theme snippet reads `custom.fulfillment_median_hours`.
 
+## OAuth installation
+
+Configure the Shopify app with these callback settings:
+
+- App URL: `https://cyclepower-components.com`
+- Allowed redirect URL: `https://cyclepower-components.com/auth/shopify/callback`
+- OAuth scopes: `read_reports,write_metafields`
+
+Set `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET` in the deployment environment.
+Start the service, then open:
+
+`https://cyclepower-components.com/auth/shopify?shop=22dd47-4.myshopify.com`
+
+The callback exchanges the authorization code for an Admin API access token and stores
+it in the persistent `/app/.data/shopify-token.json` file. Mount persistent storage at
+`/app/.data` and do not commit that file or expose it through the application.
+
 ## Operational cautions
 
 - Validate that the API version is supported when deploying; Shopify versions
