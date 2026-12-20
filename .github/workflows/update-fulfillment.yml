@@ -1,24 +1,19 @@
-name: Update fulfillment estimate
+name: Update Shopify Fulfillment Duration
 
 on:
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
 
-concurrency:
-  group: update-fulfillment
-  cancel-in-progress: false
+permissions:
+  contents: read
 
 jobs:
-  update:
+  update-fulfillment:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    permissions:
-      contents: read
 
     steps:
-      - name: Check out repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up Node.js
@@ -27,19 +22,11 @@ jobs:
           node-version: "22"
 
       - name: Install dependencies
-        run: npm install --omit=dev
+        run: npm ci
 
       - name: Update Shopify metafields
+        run: npm run update-fulfillment
         env:
           SHOPIFY_SHOP: ${{ secrets.SHOPIFY_SHOP }}
           SHOPIFY_ADMIN_TOKEN: ${{ secrets.SHOPIFY_ADMIN_TOKEN }}
-          SHOPIFY_API_VERSION: ${{ vars.SHOPIFY_API_VERSION || '2026-10' }}
-          POLL_INTERVAL_MINUTES: "15"
-        run: |
-          set +e
-          timeout 45s npm start
-          status=$?
-          if [ "$status" -eq 124 ]; then
-            exit 0
-          fi
-          exit "$status"
+          SHOPIFY_API_VERSION: "2026-10"

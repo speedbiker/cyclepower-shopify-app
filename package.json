@@ -3,7 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "start": "node server.js" },
+  "scripts": {
+    "start": "node server.js",
+    "update-fulfillment": "node server.js --once"
+  },
   "dependencies": {
     "dotenv": "^16.4.7",
     "express": "^4.21.2"

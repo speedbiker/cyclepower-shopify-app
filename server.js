@@ -115,8 +115,15 @@ async function runSafely() {
 }
 
 app.get('/health', (_req, res) => res.json({ ok: true, lastRun }));
-app.listen(Number(process.env.PORT || 3000), () => {
-  console.log(`Fulfillment estimator listening on port ${process.env.PORT || 3000}`);
-  runSafely();
-  setInterval(runSafely, intervalMinutes * 60 * 1000);
-});
+
+if (process.argv.includes('--once')) {
+  runSafely().then(() => {
+    process.exit(lastRun.status === 'ok' ? 0 : 1);
+  });
+} else {
+  app.listen(Number(process.env.PORT || 3000), () => {
+    console.log(`Fulfillment estimator listening on port ${process.env.PORT || 3000}`);
+    runSafely();
+    setInterval(runSafely, intervalMinutes * 60 * 1000);
+  });
+}
