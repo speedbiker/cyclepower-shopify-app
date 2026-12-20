@@ -2,7 +2,7 @@ name: Update Shopify Fulfillment Duration
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "04 * * *"
   workflow_dispatch:
 
 permissions:
